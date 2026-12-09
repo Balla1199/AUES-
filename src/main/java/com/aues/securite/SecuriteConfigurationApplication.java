@@ -33,7 +33,8 @@ public class SecuriteConfigurationApplication {
                 .authorizeHttpRequests(authz -> authz
                         .requestMatchers( "/connexion").permitAll() // Permet l'accès sans authentification
                         .requestMatchers("/", "/web/**", "/error").permitAll() // Vues web (Thymeleaf) sans JWT
-                        .anyRequest().authenticated() // Toutes les autres requêtes nécessitent une authentification
+                        .requestMatchers("/mon-espace/**").authenticated() // Espace personnel : tout utilisateur connecté
+                        .anyRequest().hasRole("ADMINISTRATEUR") // Gestion (compteurs, relevés, factures...) : administrateurs seulement
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS) // Pas de session (stateless)

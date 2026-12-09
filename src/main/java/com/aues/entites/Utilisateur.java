@@ -1,5 +1,6 @@
 package com.aues.entites;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 import org.springframework.security.core.GrantedAuthority;
@@ -24,6 +25,7 @@ public class Utilisateur implements UserDetails {
     @Column(unique = true)
     private String telephone;
 
+    @JsonIgnore // ne jamais renvoyer le hash du mot de passe (GET /afficher)
     private String password;
 
     @Enumerated(EnumType.STRING)
