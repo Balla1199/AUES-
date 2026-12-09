@@ -29,10 +29,42 @@ public class MonEspaceController {
 
     private final UtilisateurRepository utilisateurRepository;
     private final PayementService payementService;
+    private final com.aues.services.UtilisateurService utilisateurService;
+    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encodeur;
 
-    public MonEspaceController(UtilisateurRepository utilisateurRepository, PayementService payementService) {
+    public MonEspaceController(UtilisateurRepository utilisateurRepository, PayementService payementService,
+                               com.aues.services.UtilisateurService utilisateurService,
+                               org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encodeur) {
         this.utilisateurRepository = utilisateurRepository;
         this.payementService = payementService;
+        this.utilisateurService = utilisateurService;
+        this.encodeur = encodeur;
+    }
+
+    /** Changement de mot de passe : {"ancien": "...", "nouveau": "..."}. */
+    @PostMapping("/mot-de-passe")
+    // Hors transaction : le service ouvre la sienne. Sinon une erreur métier (trop-payé,
+    // mauvais mot de passe) marquait la transaction « rollback-only » et renvoyait une 500.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public ResponseEntity<String> changerMotDePasse(@RequestBody Map<String, String> corps,
+                                                    Authentication authentication) {
+        try {
+            utilisateurService.changerMotDePasse(authentication.getName(),
+                    corps.get("ancien"), corps.get("nouveau"), encodeur);
+            return ResponseEntity.ok("Mot de passe modifié.");
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    /** Une facture de l'utilisateur (vue imprimable). */
+    @GetMapping("/factures/{id}")
+    public ResponseEntity<?> facture(@PathVariable Integer id, Authentication authentication) {
+        return mesFactures(moi(authentication)).stream()
+                .filter(f -> f.getId().equals(id))
+                .findFirst()
+                .<ResponseEntity<?>>map(f -> ResponseEntity.ok(FactureDto.Collects(f)))
+                .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).body("Facture introuvable."));
     }
 
     private Utilisateur moi(Authentication authentication) {
@@ -137,7 +169,9 @@ public class MonEspaceController {
 
     /** Le client règle une de SES factures (Mobile Money par défaut). */
     @PostMapping("/factures/{id}/payer")
-    @Transactional
+    // Hors transaction : le service ouvre la sienne. Sinon une erreur métier (trop-payé,
+    // mauvais mot de passe) marquait la transaction « rollback-only » et renvoyait une 500.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResponseEntity<?> payer(@PathVariable Integer id, @RequestBody PayementDto demande,
                                    Authentication authentication) {
         Utilisateur u = moi(authentication);

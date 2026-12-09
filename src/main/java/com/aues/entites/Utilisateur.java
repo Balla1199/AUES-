@@ -33,7 +33,10 @@ public class Utilisateur implements UserDetails {
 
 
 
-    @OneToMany(mappedBy = "utilisateur", cascade = CascadeType.ALL, orphanRemoval = true)
+    // Pas de REMOVE ni orphanRemoval : supprimer un abonné ne doit jamais effacer
+    // ses compteurs (ni leurs relevés et factures) ; ils sont détachés et désactivés.
+    @OneToMany(mappedBy = "utilisateur",
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH, CascadeType.DETACH})
 
     private List<Compteur> compteurs = new ArrayList<>();
 

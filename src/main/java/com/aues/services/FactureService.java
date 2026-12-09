@@ -72,6 +72,11 @@ public class FactureService implements FactureInterf {
         return FactureDto.Collects(factureRepository.save(facture));
     }
 
+    /** Enregistre une facture modifiée (ex. correction du relevé). */
+    public Facture enregistrer(Facture facture) {
+        return factureRepository.save(facture);
+    }
+
     @Override
     public FactureDto findByid(Integer id) {
         if (id == null) {

@@ -67,8 +67,36 @@ public class UtilisateurController {
         }
 
         utilisateur.setPassword(bCryptPasswordEncoder.encode(utilisateur.getPassword()));
-        utilisateurService.ajouterUtilisateur(utilisateur);
+        try {
+            utilisateurService.ajouterUtilisateur(utilisateur);
+        } catch (IllegalArgumentException e) {
+            return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
+        }
         return new ResponseEntity<>("Utilisateur inscrit avec succès.", HttpStatus.CREATED);
+    }
+
+    @PutMapping("/utilisateurs/{id}")
+    public ResponseEntity<String> modifier(@PathVariable Integer id, @RequestBody UtilisateurDTO dto) {
+        try {
+            utilisateurService.modifier(id, dto);
+            return ResponseEntity.ok("Utilisateur modifié avec succès.");
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/utilisateurs/{id}")
+    public ResponseEntity<String> supprimer(@PathVariable Integer id, Authentication authentication) {
+        Utilisateur moi = utilisateurService.loadUserByUsername(authentication.getName());
+        if (moi.getId().equals(id)) {
+            return ResponseEntity.badRequest().body("Vous ne pouvez pas supprimer votre propre compte.");
+        }
+        try {
+            utilisateurService.supprimer(id);
+            return ResponseEntity.ok("Utilisateur supprimé ; ses compteurs ont été désactivés.");
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        }
     }
 
     @GetMapping("/afficher")

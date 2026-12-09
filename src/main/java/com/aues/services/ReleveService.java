@@ -3,6 +3,7 @@ package com.aues.services;
 import com.aues.DTO.ReleveDto;
 import com.aues.TypeStatut;
 import com.aues.entites.Compteur;
+import com.aues.entites.Facture;
 import com.aues.entites.Releve;
 import com.aues.repositories.CompteurRepository;
 import com.aues.repositories.ReleveRepository;
@@ -70,15 +71,50 @@ public class ReleveService {
         return relevebd.orElse(null);
     }
 
-    public Releve modiffier(int id, Double uniteConsomme) {
-        Releve releve1 = this.chercher(id);
-        if (releve1 != null) {
-            releve1.setUnite_consomme(uniteConsomme);
-            releve1.setDate(Instant.now());
-
-            this.releveRepository.save(releve1);
+    /**
+     * Corrige l'index relevé et/ou le tarif d'un relevé saisi par erreur.
+     * Autorisé seulement pour le DERNIER relevé du compteur et si sa facture n'a reçu
+     * aucun paiement : unités, index du compteur et montant de la facture sont recalculés.
+     * Renvoie null si le relevé n'existe pas.
+     */
+    @Transactional
+    public Releve corriger(int id, Double nouvelIndex, Double nouveauTarif) {
+        Releve releve = this.chercher(id);
+        if (releve == null) return null;
+        Compteur compteur = releve.getCompteur();
+        boolean dernier = compteur.getReleve().stream()
+                .allMatch(r -> r.getId() <= releve.getId());
+        if (!dernier) {
+            throw new IllegalArgumentException("Seul le dernier relevé du compteur peut être corrigé.");
         }
-        return releve1;
+        Facture facture = releve.getFacture();
+        if (facture != null && facture.getMontantPaye().signum() > 0) {
+            throw new IllegalArgumentException("Correction impossible : la facture a déjà reçu un paiement.");
+        }
+        double indexPrecedent = releve.getValLorsRelev() - releve.getUnite_consomme();
+        double index = nouvelIndex != null ? nouvelIndex : releve.getValLorsRelev();
+        if (index <= indexPrecedent) {
+            throw new IllegalArgumentException(
+                    "L'index doit être supérieur à l'index précédent (" + indexPrecedent + ").");
+        }
+        if (nouveauTarif != null) {
+            if (nouveauTarif <= 0) throw new IllegalArgumentException("Le tarif doit être positif.");
+            releve.setTarif(nouveauTarif);
+        }
+        releve.setValLorsRelev(index);
+        releve.setUnite_consomme(index - indexPrecedent);
+        releveRepository.save(releve);
+
+        compteur.setCpteurChiffre(index);
+        compteurRepository.save(compteur);
+
+        if (facture != null) {
+            facture.setMontant(java.math.BigDecimal.valueOf(releve.getUnite_consomme())
+                    .multiply(java.math.BigDecimal.valueOf(releve.getTarif())));
+            facture.recalculerStatut();
+            factureService.enregistrer(facture);
+        }
+        return releve;
     }
 
 

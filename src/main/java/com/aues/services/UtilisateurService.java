@@ -70,4 +70,60 @@ public class UtilisateurService implements UserDetailsService {
         return  this.utilisateurRepository.findAll();
     }
 
+
+    /** Modifie nom, adresse, téléphone et rôle ; rattache éventuellement un compteur inactif. */
+    @org.springframework.transaction.annotation.Transactional
+    public Utilisateur modifier(Integer id, UtilisateurDTO dto) {
+        Utilisateur u = utilisateurRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Utilisateur introuvable."));
+        if (dto.getTelephone() != null && !dto.getTelephone().isBlank()
+                && !dto.getTelephone().equals(u.getTelephone())) {
+            if (utilisateurRepository.existsByTelephone(dto.getTelephone())) {
+                throw new IllegalArgumentException("Le téléphone " + dto.getTelephone() + " est déjà utilisé.");
+            }
+            u.setTelephone(dto.getTelephone());
+        }
+        if (dto.getNom() != null && !dto.getNom().isBlank()) u.setNom(dto.getNom());
+        if (dto.getAdresse() != null) u.setAdresse(dto.getAdresse());
+        if (dto.getRole() != null) u.setRole(dto.getRole());
+        if (dto.getNumeroCompteur() != null && !dto.getNumeroCompteur().isBlank()) {
+            Compteur compteur = compteurRepository.findByCodeAndStatut(dto.getNumeroCompteur(), TypeStatut.Inactive)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Aucun compteur inactif trouvé avec le numéro : " + dto.getNumeroCompteur()));
+            compteur.setStatut(TypeStatut.Active);
+            compteur.setUtilisateur(u);
+            u.getCompteurs().add(compteur);
+            compteurRepository.save(compteur);
+        }
+        return utilisateurRepository.save(u);
+    }
+
+    /** Supprime un utilisateur : ses compteurs sont conservés, détachés et désactivés. */
+    @org.springframework.transaction.annotation.Transactional
+    public void supprimer(Integer id) {
+        Utilisateur u = utilisateurRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Utilisateur introuvable."));
+        for (Compteur c : u.getCompteurs()) {
+            c.setUtilisateur(null);
+            c.setStatut(TypeStatut.Inactive);
+            compteurRepository.save(c);
+        }
+        u.getCompteurs().clear();
+        utilisateurRepository.delete(u);
+    }
+
+    /** Change le mot de passe après vérification de l'ancien. */
+    @org.springframework.transaction.annotation.Transactional
+    public void changerMotDePasse(String telephone, String ancien, String nouveau,
+                                  org.springframework.security.crypto.password.PasswordEncoder encodeur) {
+        Utilisateur u = loadUserByUsername(telephone);
+        if (ancien == null || !encodeur.matches(ancien, u.getPassword())) {
+            throw new IllegalArgumentException("Mot de passe actuel incorrect.");
+        }
+        if (nouveau == null || nouveau.length() < 6) {
+            throw new IllegalArgumentException("Le nouveau mot de passe doit contenir au moins 6 caractères.");
+        }
+        u.setPassword(encodeur.encode(nouveau));
+        utilisateurRepository.save(u);
+    }
 }
