@@ -31,10 +31,13 @@ public class MonEspaceController {
     private final PayementService payementService;
     private final com.aues.services.UtilisateurService utilisateurService;
     private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encodeur;
+    private final com.aues.orangemoney.OrangeMoneyService orangeMoney;
 
     public MonEspaceController(UtilisateurRepository utilisateurRepository, PayementService payementService,
                                com.aues.services.UtilisateurService utilisateurService,
-                               org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encodeur) {
+                               org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encodeur,
+                               com.aues.orangemoney.OrangeMoneyService orangeMoney) {
+        this.orangeMoney = orangeMoney;
         this.utilisateurRepository = utilisateurRepository;
         this.payementService = payementService;
         this.utilisateurService = utilisateurService;
@@ -167,25 +170,55 @@ public class MonEspaceController {
         return resultat;
     }
 
-    /** Le client règle une de SES factures (Mobile Money par défaut). */
-    @PostMapping("/factures/{id}/payer")
-    // Hors transaction : le service ouvre la sienne. Sinon une erreur métier (trop-payé,
-    // mauvais mot de passe) marquait la transaction « rollback-only » et renvoyait une 500.
+    /**
+     * Paiement Orange Money d'une de SES factures : {"montant": 2000, "urlRetour": "..."}.
+     * Renvoie l'URL de la page Orange où l'abonné valide avec son code.
+     * (L'ancien paiement « auto-déclaré » est supprimé : un abonné ne peut plus
+     * marquer une facture payée sans que l'argent soit réellement reçu.)
+     */
+    @PostMapping("/factures/{id}/orange-money")
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-    public ResponseEntity<?> payer(@PathVariable Integer id, @RequestBody PayementDto demande,
-                                   Authentication authentication) {
+    public ResponseEntity<?> payerOrangeMoney(@PathVariable Integer id, @RequestBody Map<String, Object> corps,
+                                              Authentication authentication) {
         Utilisateur u = moi(authentication);
-        boolean estAMoi = mesFactures(u).stream().anyMatch(f -> f.getId().equals(id));
-        if (!estAMoi) {
+        Facture facture = mesFactures(u).stream().filter(f -> f.getId().equals(id)).findFirst().orElse(null);
+        if (facture == null) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Cette facture ne vous appartient pas.");
         }
-        demande.setIdFact(id);
-        if (demande.getMode() == null || demande.getMode().isBlank()) demande.setMode("MobileMoney");
-        demande.setPayeur(u.getNom());
         try {
-            return ResponseEntity.ok(payementService.save(demande));
-        } catch (RuntimeException e) {
+            BigDecimal montant = new BigDecimal(String.valueOf(corps.get("montant")));
+            String retour = corps.get("urlRetour") != null ? String.valueOf(corps.get("urlRetour")) : null;
+            var t = orangeMoney.initier(facture, montant, u.getNom(), retour);
+            Map<String, Object> rep = new LinkedHashMap<>();
+            rep.put("orderId", t.getOrderId());
+            rep.put("paymentUrl", t.getPaymentUrl());
+            rep.put("simulation", orangeMoney.estSimulation());
+            return ResponseEntity.ok(rep);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body("Montant invalide.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    /** Statut d'un paiement Orange Money de l'abonné (interroge Orange s'il est en attente). */
+    @GetMapping("/orange-money/{orderId}")
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public ResponseEntity<?> statutOrangeMoney(@PathVariable String orderId, Authentication authentication) {
+        Utilisateur u = moi(authentication);
+        try {
+            var t = orangeMoney.parOrderId(orderId);
+            boolean estAMoi = mesFactures(u).stream().anyMatch(f -> f.getId().equals(t.getFacture().getId()));
+            if (!estAMoi) return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Transaction introuvable.");
+            var maj = orangeMoney.actualiser(t);
+            Map<String, Object> rep = new LinkedHashMap<>();
+            rep.put("orderId", maj.getOrderId());
+            rep.put("statut", maj.getStatut().name());
+            rep.put("montant", maj.getMontant());
+            rep.put("facture", maj.getFacture().getNumero());
+            return ResponseEntity.ok(rep);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
     }
 }

@@ -47,6 +47,19 @@ class ParcoursAbonneTests {
         return json.readTree(mvc.perform(req).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
+    /** Lance un paiement Orange Money puis le valide (ok) ou l'annule (ko) sur la page simulée. */
+    private String payerOrangeMoney(String jeton, int idFacture, int montant, String decision) throws Exception {
+        JsonNode rep = lire(avec(post("/mon-espace/factures/" + idFacture + "/orange-money"), jeton)
+                .content("{\"montant\":" + montant + ",\"urlRetour\":\"http://localhost:4200/espace/factures\"}"));
+        String orderId = rep.get("orderId").asText();
+        assertThat(rep.get("paymentUrl").asText()).endsWith("/orange-money/simulation/" + orderId);
+        mvc.perform(get("/orange-money/simulation/" + orderId)).andExpect(status().isOk());
+        mvc.perform(post("/orange-money/simulation/" + orderId).param("decision", decision))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "http://localhost:4200/espace/factures?om=" + orderId));
+        return orderId;
+    }
+
     @Test
     @Order(1)
     void connexionRefuseeAvecMauvaisMotDePasse() throws Exception {
@@ -96,22 +109,36 @@ class ParcoursAbonneTests {
         assertThat(factures).hasSize(1);
         int idFacture = factures.get(0).get("id").asInt();
 
-        // Paiement partiel, trop-payé refusé, puis solde
-        mvc.perform(avec(post("/mon-espace/factures/" + idFacture + "/payer"), abonne)
-                        .content("{\"montant\":1000,\"mode\":\"MobileMoney\"}"))
-                .andExpect(status().isOk());
-        mvc.perform(avec(post("/mon-espace/factures/" + idFacture + "/payer"), abonne)
-                        .content("{\"montant\":5000,\"mode\":\"MobileMoney\"}"))
+        // Orange Money (mode simulation) : paiement partiel, trop-payé refusé, annulation, solde
+        String om1 = payerOrangeMoney(abonne, idFacture, 1000, "ok");
+        assertThat(lire(avec(get("/mon-espace/orange-money/" + om1), abonne)).get("statut").asText())
+                .isEqualTo("REUSSIE");
+        mvc.perform(avec(post("/mon-espace/factures/" + idFacture + "/orange-money"), abonne)
+                        .content("{\"montant\":5000}"))
                 .andExpect(status().isBadRequest());
+        // Une notification rejouée ne crée pas de second paiement
+        mvc.perform(post("/orange-money/simulation/" + om1).param("decision", "ok"))
+                .andExpect(status().isSeeOther());
         // Relevé payé en partie : plus corrigeable
         mvc.perform(avec(put("/releves/" + idReleve), admin).content("{\"valLorsRelev\":120}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(avec(post("/mon-espace/factures/" + idFacture + "/payer"), abonne)
-                        .content("{\"montant\":1500,\"mode\":\"Virement\"}"))
-                .andExpect(status().isOk());
+        String omAnnule = payerOrangeMoney(abonne, idFacture, 1500, "ko");
+        assertThat(lire(avec(get("/mon-espace/orange-money/" + omAnnule), abonne)).get("statut").asText())
+                .isEqualTo("ECHOUEE");
+        payerOrangeMoney(abonne, idFacture, 1500, "ok");
         assertThat(lire(avec(get("/mon-espace/factures/" + idFacture), abonne)).get("statut").asText())
                 .isEqualTo("Payee");
-        assertThat(lire(avec(get("/mon-espace/payements"), abonne))).hasSize(2);
+        JsonNode paiements = lire(avec(get("/mon-espace/payements"), abonne));
+        assertThat(paiements).hasSize(2);
+        assertThat(paiements.get(0).get("mode").asText()).isEqualTo("OrangeMoney");
+        // Plus de paiement « auto-déclaré » sans argent reçu
+        mvc.perform(avec(post("/mon-espace/factures/" + idFacture + "/payer"), abonne)
+                        .content("{\"montant\":10,\"mode\":\"Virement\"}"))
+                .andExpect(status().is4xxClientError());
+        // Notification avec un jeton inconnu : ignorée sans erreur
+        mvc.perform(post("/orange-money/notification").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SUCCESS\",\"notif_token\":\"inconnu\"}"))
+                .andExpect(status().isOk());
 
         // Changement de mot de passe
         mvc.perform(avec(post("/mon-espace/mot-de-passe"), abonne).content("{\"ancien\":\"mauvais\",\"nouveau\":\"nouveau1\"}"))

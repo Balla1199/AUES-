@@ -13,8 +13,11 @@ public class Payement extends EntiteAbstrait {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal montant = BigDecimal.ZERO;
 
+    // VARCHAR plutôt qu'un ENUM MySQL : ajouter un mode (ex. OrangeMoney) ne doit pas
+    // exiger de modifier la colonne. Voir MigrationColonnesEnum pour les bases existantes.
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 20)
     private ModePayement mode = ModePayement.Especes;
 
     @Enumerated(EnumType.STRING)

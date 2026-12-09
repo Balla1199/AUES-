@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 
 @SpringBootApplication
+@org.springframework.boot.context.properties.EnableConfigurationProperties(com.aues.orangemoney.OrangeMoneyProperties.class)
 @EnableJpaAuditing   // active createDate / modifieDate de EntiteAbstrait
 public class AuesApplication {
 	private final AdminInitializationService adminInitializationService;
