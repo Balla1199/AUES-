@@ -1,7 +1,7 @@
 package com.aues.entites;
 
 import com.aues.TypeStatut;
-import com.fasterxml.jackson.annotation.JsonBackReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
 
@@ -31,8 +31,9 @@ public class Compteur {
 
     @ManyToOne
     @JoinColumn(name = "utilisateur_id")
-    @JsonBackReference
-
+    // @JsonIgnore et non @JsonBackReference : avec la référence de Releve, Jackson voyait
+    // deux back-references "defaultReference" et refusait tout POST/PUT /compteur (415).
+    @JsonIgnore
     private Utilisateur utilisateur;
 
     public Compteur() {

@@ -1,6 +1,7 @@
 package com.aues.entites;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
@@ -47,7 +48,9 @@ public class Facture extends EntiteAbstrait {
     private Releve releve;
 
     @OneToMany(mappedBy = "facture", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonBackReference
+    // @JsonIgnore : une seconde @JsonBackReference ici bloquait la désérialisation
+    // de Compteur/Releve (415). Le JSON produit reste identique (liste déjà omise).
+    @JsonIgnore
     private List<Payement> payements = new ArrayList<>();
 
     public Facture() {
